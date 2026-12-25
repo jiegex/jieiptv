@@ -62,6 +62,22 @@ def collect_candidates():
     return len(urls), selected
 
 
+def select_distinct_hosts(entries, limit):
+    """Pick the fastest route per distinct hostname without depending on check.py version."""
+    selected = []
+    seen_hosts = set()
+    for item in sorted(entries, key=lambda entry: entry[0]):
+        host = urlsplit(item[2]).hostname or ""
+        host = host.lower()
+        if not host or host in seen_hosts:
+            continue
+        selected.append(item)
+        seen_hosts.add(host)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 def verify_and_select(candidates):
     print(f"Collected {len(candidates)} target candidates; probing HLS media payloads.")
     with concurrent.futures.ThreadPoolExecutor(max_workers=check.CHECK_WORKERS) as pool:
@@ -74,7 +90,7 @@ def verify_and_select(candidates):
         grouped[(group, name)].append((latency, ext, url))
     rows = []
     for (group, name), entries in grouped.items():
-        for latency, ext, url in check.select_diverse_routes(entries, check.MAX_BACKUPS):
+        for latency, ext, url in select_distinct_hosts(entries, getattr(check, 'MAX_BACKUPS', 4)):
             rows.append({
                 "channel": name,
                 "group": group,
