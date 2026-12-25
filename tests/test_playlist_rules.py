@@ -230,3 +230,9 @@ new.ts
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_plain_txt_source_feed_is_accepted_but_error_page_is_rejected(self):
+        body = "央视,#genre#\\nCCTV-1_综合,https://one.example/cctv1.m3u8\\n"
+        self.assertTrue(check.is_source_body("https://example.com/channels.txt", body))
+        self.assertFalse(check.is_source_body("https://example.com/channels.txt", "Access Denied"))
+        self.assertFalse(check.is_source_body("https://example.com/channels.m3u8", body))

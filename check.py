@@ -225,13 +225,23 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
         return tag("📡 卫视频道")
     return None
 
+def is_source_body(url, body):
+    """Accept M3U feeds and simple name,URL TXT feeds without accepting error pages."""
+    if "#EXTM3U" in body or "#EXTINF" in body:
+        return True
+    return bool(
+        url.lower().endswith(".txt")
+        and re.search(r"(?m)^[^,\\r\\n]+,https?://", body)
+    )
+
+
 def fetch_text(url, retries=2):
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=SOURCE_TIMEOUT) as response:
                 body = response.read().decode("utf-8-sig", errors="ignore")
-            if "#EXTM3U" in body or "#EXTINF" in body:
+            if is_source_body(url, body):
                 return url, body
         except Exception:
             if attempt + 1 < retries:
