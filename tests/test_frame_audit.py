@@ -23,12 +23,12 @@ class FrameAuditAndTxtFeedTest(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0][1], "https://one.example/bjwshd.m3u8")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_blocklist_matches_exact_channel_and_route_pair_only(self):
         blocked_url = "http://69.30.245.50/live/cctv6.m3u8"
         self.assertTrue(check.is_blocked_route(("#EXTINF:-1,CCTV-6", blocked_url)))
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-8", blocked_url)))
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-6", "http://clean.example/cctv6.m3u8")))
+
+
+if __name__ == "__main__":
+    unittest.main()
