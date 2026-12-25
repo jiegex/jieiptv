@@ -55,11 +55,12 @@ def collect_candidates():
         else:
             check.parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
     selected = []
+    blocked = [item for item in candidates if check.is_blocked_route(item)]
     for ext, url in candidates:
         name = ext.rsplit(",", 1)[-1].strip()
-        if name in TARGETS:
+        if name in TARGETS and not check.is_blocked_route((ext, url)):
             selected.append((ext, url))
-    return len(urls), selected
+    return len(urls), selected, blocked
 
 
 def select_distinct_hosts(entries, limit):
@@ -154,8 +155,9 @@ def make_sheets(rows, out_dir):
             sheet = Image.new("RGB", (840, ((len(tiles) + 1) // 2) * 265), "#202a36")
             for i, tile in enumerate(tiles):
                 sheet.paste(tile, ((i % 2) * 420, (i // 2) * 265))
-            safe = re.sub(r"[^A-Za-z0-9._-]+", "_", channel)
-            sheet.save(sheet_dir / (safe + ".jpg"), quality=88)
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "_", channel).strip("_") or "channel"
+            suffix = hashlib.sha1(channel.encode("utf-8")).hexdigest()[:8]
+            sheet.save(sheet_dir / (safe + "_" + suffix + ".jpg"), quality=88)
 
 
 def inspect_ocr(rows, out_dir):
@@ -179,7 +181,7 @@ def main():
     args = ap.parse_args()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    source_count, candidates = collect_candidates()
+    source_count, candidates, blocked = collect_candidates()
     if not candidates:
         raise SystemExit("No target channel candidates were collected from the PR source feeds.")
     rows = verify_and_select(candidates)
@@ -192,7 +194,16 @@ def main():
     manifest = {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source_feed_count": source_count,
-        "candidate_route_count": len(candidates),
+        "candidate_route_count": len(candidates) + len(blocked),
+        "blocked_route_count": len(blocked),
+        "blocked_routes": [
+            {
+                "channel": ext.rsplit(",", 1)[-1].strip(),
+                "url": url,
+                "reason": check.blocked_route_reason((ext, url)),
+            }
+            for ext, url in blocked
+        ],
         "selected_route_count": len(rows),
         "captured_route_count": sum(bool(r.get("capture_ok")) for r in rows),
         "channel_count": len(set(r["channel"] for r in rows)),
