@@ -3,6 +3,7 @@ name: Auto Update JIEGEX-IPTV
 on:
   push:
     branches:
+      - main
       - 'optimize/**'
     paths:
       - 'check.py'
