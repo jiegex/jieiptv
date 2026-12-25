@@ -263,26 +263,6 @@ def parse_m3u(body, seen, candidates, **kwargs):
                 candidates.append((formatted, url))
                 seen.add(url)
 
-def parse_text_source(body, seen, candidates):
-    """Parse simple name,URL TXT feeds while preserving exact channel aliases."""
-    for raw_line in body.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "#genre#" in line.lower() or "," not in line:
-            continue
-        raw_name, raw_urls = line.split(",", 1)
-        urls = re.split(r"#(?=https?://)", raw_urls.strip(), flags=re.I)
-        for url in urls:
-            url = url.strip()
-            if not url.lower().startswith(("http://", "https://")) or url in seen:
-                continue
-            formatted = classify(f"#EXTINF:-1,{raw_name.strip()}")
-            if formatted:
-                station = clean_name(raw_name)
-                ensure_logo(station)
-                candidates.append((formatted, url))
-                seen.add(url)
-
-
 def parse_hls_target(body, base_url):
     """Return the lightest master variant or latest media segment."""
     lines = [line.strip() for line in body.splitlines() if line.strip()]
