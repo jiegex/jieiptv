@@ -200,13 +200,13 @@ if __name__ == "__main__":
         ast.parse(source)
 
     def test_plain_txt_source_feed_is_accepted_but_error_page_is_rejected(self):
-        body = "央视,#genre#\\nCCTV-1,https://one.example/cctv1.m3u8\\n"
+        body = "央视,#genre#\nCCTV-1,https://one.example/cctv1.m3u8\n"
         self.assertTrue(check.is_source_body("https://example.com/channels.txt", body))
         self.assertFalse(check.is_source_body("https://example.com/channels.txt", "Access Denied"))
         self.assertFalse(check.is_source_body("https://example.com/channels.m3u8", body))
 
     def test_simple_txt_source_parser_extracts_channel_url(self):
         seen, candidates = set(), []
-        check.parse_text_source("CCTV-1,https://one.example/cctv1.m3u8\\n", seen, candidates)
+        check.parse_text_source("CCTV-1,https://one.example/cctv1.m3u8\n", seen, candidates)
         self.assertEqual(len(candidates), 1)
         self.assertEqual(candidates[0][1], "https://one.example/cctv1.m3u8")

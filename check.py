@@ -224,7 +224,7 @@ def is_source_body(url, body):
         return True
     return bool(
         url.lower().endswith(".txt")
-        and re.search(r"(?m)^[^,\\r\\n]+,https?://", body)
+        and re.search(r"(?m)^[^,\r\n]+,https?://", body)
     )
 
 
