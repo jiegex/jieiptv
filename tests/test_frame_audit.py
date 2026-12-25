@@ -28,6 +28,11 @@ class FrameAuditAndTxtFeedTest(unittest.TestCase):
         )
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-8", blocked_url)))
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-6", "http://clean.example/cctv6.m3u8")))
+        self.assertTrue(check.is_blocked_route(("#EXTINF:-1,CCTV-14", "http://38.75.136.137:98/gslb/dsdqbv/cctv14hd.m3u8?auth=test20251009")))
+        self.assertEqual(
+            check.blocked_route_reason(("#EXTINF:-1,湖南卫视", "http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8")),
+            "dynamic_or_expiring_token",
+        )
 
 
 if __name__ == "__main__":
