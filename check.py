@@ -384,7 +384,7 @@ def read_first_hls_segment(url, depth=0):
 # Exact channel + URL pairs confirmed to carry persistent hardcoded ad overlays,
 # wrong-channel gambling/card-game content, or streams that failed frame decoding.
 BLOCKED_ROUTES = {
-    "CCTV-3": {"http://107.150.60.122/live/cctv3hd.m3u8"},
+    "CCTV-3": {"http://107.150.60.122/live/cctv3hd.m3u8", "http://69.30.245.50/live/cctv3.m3u8"},
     "CCTV-2": {"http://107.150.60.122/live/cctv2hd.m3u8", "http://198.204.228.26/live/cctv2hd.m3u8"},
     "CCTV-4": {"http://38.75.136.137:98/gslb/dsdqpub/cctv4k.m3u8?auth=testpub", "http://107.150.60.122/live/cctv4hd.m3u8"},
     "CCTV-9": {"http://198.204.228.26/live/cctv9hd.m3u8", "http://107.150.60.122/live/cctv9hd.m3u8"},
@@ -397,7 +397,8 @@ BLOCKED_ROUTES = {
     "CCTV-12": {"http://107.150.60.122/live/cctv12hd.m3u8"},
     "CCTV-13": {"http://74.91.26.218:82/live/cctv13hd.m3u8"},
     "CCTV-14": {"http://198.204.228.26/live/cctv14hd.m3u8", "http://38.75.136.137:98/gslb/dsdqbv/cctv14hd.m3u8?auth=test20251009"},
-    "CCTV-15": {"http://204.12.221.218:8181/3m1080p/cctv15.m3u8", "http://74.91.26.218:82/live/cctv15hd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv15hd"},
+    "CCTV-15": {"http://204.12.221.218:8181/3m1080p/cctv15.m3u8", "http://74.91.26.218:82/live/cctv15hd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv15hd", "http://198.204.228.26/live/cctv15hd.m3u8"},
+    "CCTV-17": {"http://38.75.136.137:98/gslb/dsdqbv/cctv17hd.m3u8?auth=test20251009"},
     "CCTV-16": {"http://38.75.136.137:98/gslb/dsdqbv/cctv16hd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/cctv16hd.m3u8?auth=testpub"},
     "天津卫视": {
         "http://107.150.60.122/live/tjwshd.m3u8",
@@ -421,7 +422,7 @@ BLOCKED_ROUTES = {
     },
     "湖北卫视": {"http://107.150.60.122/live/hbwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=hbwshd", "http://120.76.248.139/live/bfgd/4200000102.m3u8"},
     "广东卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gdwshd", "http://120.76.248.139/live/bfgd/4200000092.m3u8", "http://107.150.60.122/live/gdwshd.m3u8"},
-    "山西卫视": {"http://107.150.60.122/live/sxwshd.m3u8"},
+    "山西卫视": {"http://107.150.60.122/live/sxwshd.m3u8", "http://204.12.221.218:8181/3m1080p/sxws.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=sxwshd"},
     "宁夏卫视": {
         "http://198.204.228.26/live/nxws.m3u8",
         "http://107.150.60.122/live/nxws.m3u8",
@@ -433,7 +434,7 @@ BLOCKED_ROUTES = {
         "http://107.150.60.122/live/scwshd.m3u8",
         "https://live.264788.xyz/channel/sichuanweishi4k?streamid=401bf692a1a8b91298f26077d53316d6&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
-    "广西卫视": {"http://107.150.60.122/live/gxwshd.m3u8", "http://198.204.228.26/live/gxwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gxwshd", "http://38.75.136.137:98/gslb/dsdqpub/gxwshd.m3u8?auth=testpub"},
+    "广西卫视": {"http://107.150.60.122/live/gxwshd.m3u8", "http://198.204.228.26/live/gxwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gxwshd", "http://38.75.136.137:98/gslb/dsdqpub/gxwshd.m3u8?auth=testpub", "http://120.76.248.139/live/bfgd/4200000116.m3u8"},
     "江苏卫视": {"http://38.75.136.137:98/gslb/dsdqbv/jswshd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/jswshd.m3u8?auth=testpub", "http://107.150.60.122/live/jswshd.m3u8"},
     "深圳卫视": {"http://38.75.136.137:98/gslb/dsdqpub/szwshd.m3u8?auth=testpub", "http://107.150.60.122/live/szwshd.m3u8"},
     "东南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/dnwshd.m3u8?auth=testpub", "http://107.150.60.122/live/dnwshd.m3u8"},
