@@ -30,7 +30,6 @@ SPORTS = {
 SUSPICIOUS = re.compile(
     r"博彩|赌博|下注|投注|娱乐城|返水|开户|彩票|赌场|"
     r"casino|sportsbook|betting|bet now|odds|deposit bonus|free bonus|promo code",
-    r"deposit bonus|free bonus|promo code",
     re.I,
 )
 def parse_playlist(path: Path):
