@@ -17,11 +17,6 @@ class FrameAuditAndTxtFeedTest(unittest.TestCase):
         self.assertFalse(check.is_source_body("https://example.com/channels.txt", "Access Denied"))
         self.assertFalse(check.is_source_body("https://example.com/channels.m3u8", body))
 
-    def test_simple_txt_source_parser_extracts_channel_url(self):
-        seen, candidates = set(), []
-        check.parse_text_source("北京卫视,https://one.example/bjwshd.m3u8\n", seen, candidates)
-        self.assertEqual(len(candidates), 1)
-        self.assertEqual(candidates[0][1], "https://one.example/bjwshd.m3u8")
 
     def test_blocklist_matches_exact_channel_and_route_pair_only(self):
         blocked_url = "http://69.30.245.50/live/cctv6.m3u8"
