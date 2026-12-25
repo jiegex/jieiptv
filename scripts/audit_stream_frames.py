@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Capture representative frames from every selected public playlist route.
-This is an evidence generator, not an automatic channel-identity verdict.
-Human review of contact sheets is required before retaining a route.
-"""
+"""Verify and capture frames for target channel candidates from the PR's source feeds."""
 from __future__ import annotations
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import re
 import subprocess
+import sys
 import time
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import check
 from PIL import Image, ImageDraw, ImageFont
+
 CCTV = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+"}
 SATELLITES = {
     "北京卫视", "湖南卫视", "浙江卫视", "江苏卫视", "河南卫视", "东方卫视",
@@ -28,152 +32,163 @@ SPORTS = {
     "咪咕体育", "纬来体育", "博斯体育", "ESPN",
 }
 SUSPICIOUS = re.compile(
-    r"博彩|赌博|下注|投注|娱乐城|返水|开户|彩票|赌场|"
-    r"casino|sportsbook|betting|bet now|odds|deposit bonus|free bonus|promo code",
+    r"博彩|赌博|下注|投注|娱乐城|返水|开户|彩票|赌场|casino|sportsbook|"
+    r"betting|bet now|odds|deposit bonus|free bonus|promo code",
     re.I,
 )
-def parse_playlist(path: Path):
-    rows = []
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    for i, line in enumerate(lines[:-1]):
-        if not line.startswith("#EXTINF:"):
+TARGETS = CCTV | SATELLITES | SPORTS
+
+
+def collect_candidates():
+    urls = list(dict.fromkeys(check.PRIMARY + check.EXTRA))
+    source_data = check.fetch_sources(urls)
+    candidates, seen = [], set()
+    primary = next((source_data.get(url, "") for url in check.PRIMARY if source_data.get(url)), "")
+    if primary:
+        check.parse_m3u(primary, seen, candidates, is_primary=True)
+    for url in check.EXTRA:
+        body = source_data.get(url, "")
+        if not body:
             continue
-        url = lines[i + 1].strip()
-        if not url.startswith(("http://", "https://")):
-            continue
-        name = line.rsplit(",", 1)[-1].strip()
-        # Preserve canonical playlist names; aliases are normalized by check.py.
-        if name not in CCTV | SATELLITES | SPORTS:
-            continue
-        group_match = re.search(r'group-title="([^"]+)"', line)
+        if url.endswith("/fmml_ysp.txt"):
+            check.parse_text_source(body, seen, candidates)
+        else:
+            check.parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
+    selected = []
+    for ext, url in candidates:
+        name = ext.rsplit(",", 1)[-1].strip()
+        if name in TARGETS:
+            selected.append((ext, url))
+    return len(urls), selected
+
+
+def verify_and_select(candidates):
+    print(f"Collected {len(candidates)} target candidates; probing HLS media payloads.")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=check.CHECK_WORKERS) as pool:
+        valid = [item for item in pool.map(check.verify_stream, candidates) if item]
+    grouped = defaultdict(list)
+    for latency, ext, url in valid:
+        group_match = re.search(r'group-title="([^"]+)"', ext)
         group = group_match.group(1) if group_match else ""
-        key = (name, url)
-        if not any((r["channel"], r["url"]) == key for r in rows):
+        name = ext.rsplit(",", 1)[-1].strip()
+        grouped[(group, name)].append((latency, ext, url))
+    rows = []
+    for (group, name), entries in grouped.items():
+        for latency, ext, url in check.select_diverse_routes(entries, check.MAX_BACKUPS):
             rows.append({
                 "channel": name,
                 "group": group,
                 "url": url,
                 "host": urlsplit(url).hostname or "",
+                "probe_seconds": round(latency, 3),
             })
+    print(f"Payload probe passed {len(valid)} routes; selected {len(rows)} routes across {len(grouped)} channel/group pairs.")
     return rows
-def capture(row, out_dir: Path):
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", row["channel"])
-    route_id = f"{safe}__{abs(hash(row['url'])):x}"[:90]
-    route_dir = out_dir / route_id
-    route_dir.mkdir(parents=True, exist_ok=True)
-    pattern = str(route_dir / "frame_%02d.jpg")
+
+
+def capture(row, out_dir):
+    route_id = hashlib.sha1(row["url"].encode("utf-8")).hexdigest()[:12]
+    folder = out_dir / (re.sub(r"[^A-Za-z0-9._-]+", "_", row["channel"])[:40] + "_" + route_id)
+    folder.mkdir(parents=True, exist_ok=True)
     command = [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-        "-rw_timeout", "12000000", "-user_agent",
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "-rw_timeout", "12000000", "-user_agent", "Mozilla/5.0 Chrome/120",
         "-i", row["url"], "-t", "18", "-vf", "fps=1/5",
-        "-frames:v", "3", "-q:v", "3", pattern,
+        "-frames:v", "3", "-q:v", "3", str(folder / "frame_%02d.jpg"),
     ]
     started = time.monotonic()
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=32)
-        frames = sorted(route_dir.glob("frame_*.jpg"))
-        row["capture_seconds"] = round(time.monotonic() - started, 2)
-        row["frames"] = [str(p.relative_to(out_dir)) for p in frames]
-        row["capture_ok"] = bool(frames)
-        row["ffmpeg_error"] = (result.stderr or "")[-1200:] if not frames else ""
-    except subprocess.TimeoutExpired:
-        row.update(capture_ok=False, frames=[], ffmpeg_error="ffmpeg timeout (32s)")
+        frames = sorted(folder.glob("frame_*.jpg"))
+        row.update(
+            route_id=route_id,
+            frames=[str(p.relative_to(out_dir)) for p in frames],
+            capture_ok=bool(frames),
+            capture_seconds=round(time.monotonic() - started, 2),
+            ffmpeg_error=(result.stderr or "")[-1200:] if not frames else "",
+        )
     except Exception as exc:
-        row.update(capture_ok=False, frames=[], ffmpeg_error=str(exc)[:1200])
-    row["route_id"] = route_id
+        row.update(route_id=route_id, frames=[], capture_ok=False, ffmpeg_error=str(exc)[:1200])
     return row
-def load_font():
-    candidates = [
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for path in candidates:
-        if Path(path).exists():
-            return ImageFont.truetype(path, 17)
-    return ImageFont.load_default()
-def make_sheets(rows, out_dir: Path):
-    font = load_font()
-    by_channel = defaultdict(list)
+
+
+def make_sheets(rows, out_dir):
+    font_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    font = ImageFont.truetype(font_path, 16) if Path(font_path).exists() else ImageFont.load_default()
+    groups = defaultdict(list)
     for row in rows:
         if row.get("capture_ok"):
-            by_channel[row["channel"]].append(row)
+            groups[row["channel"]].append(row)
     sheet_dir = out_dir / "contact_sheets"
     sheet_dir.mkdir(exist_ok=True)
-    for channel, routes in by_channel.items():
+    for channel, routes in groups.items():
         tiles = []
         for route in routes:
             for frame in route["frames"]:
-                path = out_dir / frame
-                try:
-                    image = Image.open(path).convert("RGB")
-                    image.thumbnail((400, 225))
-                    tile = Image.new("RGB", (420, 270), "white")
-                    tile.paste(image, ((420-image.width)//2, 8))
-                    draw = ImageDraw.Draw(tile)
-                    label = f'{channel} | {route["host"][:35]} | {Path(frame).name}'
-                    draw.text((8, 238), label, fill="black", font=font)
-                    tiles.append(tile)
-                except Exception:
-                    continue
-        if not tiles:
-            continue
-        cols = 2
-        sheet = Image.new("RGB", (cols*420, ((len(tiles)+cols-1)//cols)*270), "#202a36")
-        for index, tile in enumerate(tiles):
-            sheet.paste(tile, ((index % cols)*420, (index // cols)*270))
-        # Preserve canonical playlist names; aliases are normalized by check.py.
-        sheet.save(sheet_dir / f"{name}.jpg", quality=88)
-def inspect_ocr(rows, out_dir: Path):
+                image = Image.open(out_dir / frame).convert("RGB")
+                image.thumbnail((400, 225))
+                tile = Image.new("RGB", (420, 265), "white")
+                tile.paste(image, ((420 - image.width) // 2, 5))
+                ImageDraw.Draw(tile).text(
+                    (8, 237), f"{channel} | {route['host'][:34]} | {Path(frame).name}",
+                    font=font, fill="black",
+                )
+                tiles.append(tile)
+        if tiles:
+            sheet = Image.new("RGB", (840, ((len(tiles) + 1) // 2) * 265), "#202a36")
+            for i, tile in enumerate(tiles):
+                sheet.paste(tile, ((i % 2) * 420, (i // 2) * 265))
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "_", channel)
+            sheet.save(sheet_dir / (safe + ".jpg"), quality=88)
+
+
+def inspect_ocr(rows, out_dir):
     try:
         import pytesseract
     except Exception:
         return
     for row in rows:
-        found = []
-        for rel in row.get("frames", []):
+        hits = set()
+        for frame in row.get("frames", []):
             try:
-                image = Image.open(out_dir / rel)
-                text = pytesseract.image_to_string(image, lang="chi_sim+eng")
-                hits = sorted(set(SUSPICIOUS.findall(text)))
-                if hits:
-                    found.extend(hits)
+                hits.update(SUSPICIOUS.findall(pytesseract.image_to_string(Image.open(out_dir / frame), lang="chi_sim+eng")))
             except Exception:
-                continue
-        row["ocr_suspicious_terms"] = sorted(set(found))
-        row["manual_review_required"] = True
+                pass
+        row["ocr_suspicious_terms"] = sorted(hits)
+
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--playlist", default="JIEGEX-IPTV.m3u")
-    parser.add_argument("--out", default="artifacts/source-frame-audit")
-    parser.add_argument("--build-start", type=int, required=True)
-    args = parser.parse_args()
-    playlist = Path(args.playlist)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="artifacts/source-frame-audit")
+    args = ap.parse_args()
     out_dir = Path(args.out)
-    if not playlist.exists() or playlist.stat().st_mtime < args.build_start:
-        raise SystemExit("FAIL: source builder did not produce a fresh playlist; refusing to audit stale committed data.")
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = parse_playlist(playlist)
+    source_count, candidates = collect_candidates()
+    if not candidates:
+        raise SystemExit("No target channel candidates were collected from the PR source feeds.")
+    rows = verify_and_select(candidates)
     if not rows:
-        raise SystemExit("FAIL: no target channel routes found in the freshly generated playlist.")
-    print(f"Capturing {len(rows)} selected routes across {len(set(r['channel'] for r in rows))} channels.")
+        raise SystemExit("No target route passed the HTTP/HLS media payload probe.")
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(lambda row: capture(row, out_dir), rows))
-    inspect_ocr(results, out_dir)
-    make_sheets(results, out_dir)
+        rows = list(pool.map(lambda row: capture(row, out_dir), rows))
+    inspect_ocr(rows, out_dir)
+    make_sheets(rows, out_dir)
     manifest = {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "playlist": str(playlist),
-        "route_count": len(results),
-        "captured_route_count": sum(bool(r.get("capture_ok")) for r in results),
-        "channels": sorted(set(r["channel"] for r in results)),
-        "warning": "Frames are evidence for human inspection only. Successful decoding does not prove channel identity, absence of intermittent gambling inserts, or absence of persistent hardcoded watermarks.",
-        "routes": results,
+        "source_feed_count": source_count,
+        "candidate_route_count": len(candidates),
+        "selected_route_count": len(rows),
+        "captured_route_count": sum(bool(r.get("capture_ok")) for r in rows),
+        "channel_count": len(set(r["channel"] for r in rows)),
+        "warning": "Frames and OCR are evidence for human review only. They cannot prove absence of intermittent ad inserts or every hardcoded watermark. No source is auto-approved or auto-deleted.",
+        "routes": rows,
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Captured {manifest['captured_route_count']}/{manifest['route_count']} routes.")
+    print(f"Captured {manifest['captured_route_count']}/{len(rows)} selected routes.")
     if not manifest["captured_route_count"]:
-        raise SystemExit("FAIL: no frames captured; inspect manifest and source network restrictions.")
-    print("Manual review is required; this job intentionally does not auto-approve or delete any stream.")
+        raise SystemExit("No video frames captured; inspect manifest for geo/IP restrictions or unsupported streams.")
+    print("Human review is mandatory before merging the source-list PR.")
+
+
 if __name__ == "__main__":
     main()
