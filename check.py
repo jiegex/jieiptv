@@ -218,13 +218,23 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
         return tag("📡 卫视频道")
     return None
 
+def is_source_body(url, body):
+    """Accept M3U feeds and simple name,URL TXT feeds without accepting error pages."""
+    if "#EXTM3U" in body or "#EXTINF" in body:
+        return True
+    return bool(
+        url.lower().endswith(".txt")
+        and re.search(r"(?m)^[^,\r\n]+,https?://", body)
+    )
+
+
 def fetch_text(url, retries=2):
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=SOURCE_TIMEOUT) as response:
                 body = response.read().decode("utf-8-sig", errors="ignore")
-            if "#EXTM3U" in body or "#EXTINF" in body:
+            if is_source_body(url, body):
                 return url, body
         except Exception:
             if attempt + 1 < retries:
@@ -252,6 +262,26 @@ def parse_m3u(body, seen, candidates, **kwargs):
                 ensure_logo(station)
                 candidates.append((formatted, url))
                 seen.add(url)
+
+def parse_text_source(body, seen, candidates):
+    """Parse simple name,URL TXT feeds while preserving exact channel aliases."""
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "#genre#" in line.lower() or "," not in line:
+            continue
+        raw_name, raw_urls = line.split(",", 1)
+        urls = re.split(r"#(?=https?://)", raw_urls.strip(), flags=re.I)
+        for url in urls:
+            url = url.strip()
+            if not url.lower().startswith(("http://", "https://")) or url in seen:
+                continue
+            formatted = classify(f"#EXTINF:-1,{raw_name.strip()}")
+            if formatted:
+                station = clean_name(raw_name)
+                ensure_logo(station)
+                candidates.append((formatted, url))
+                seen.add(url)
+
 
 def parse_hls_target(body, base_url):
     """Return the lightest master variant or latest media segment."""

@@ -192,9 +192,3 @@ new.ts
 
 if __name__ == "__main__":
     unittest.main()
-
-    def test_frame_audit_script_parses_as_valid_python(self):
-        import ast
-        root = Path(__file__).resolve().parents[1]
-        source = (root / "scripts" / "audit_stream_frames.py").read_text(encoding="utf-8")
-        ast.parse(source)
