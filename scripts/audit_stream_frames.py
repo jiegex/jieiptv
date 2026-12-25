@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Capture representative frames from every selected public playlist route.
-
 This is an evidence generator, not an automatic channel-identity verdict.
 Human review of contact sheets is required before retaining a route.
 """
 from __future__ import annotations
-
 import argparse
 import concurrent.futures
 import json
@@ -15,9 +13,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
-
 from PIL import Image, ImageDraw, ImageFont
-
 CCTV = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+"}
 SATELLITES = {
     "北京卫视", "湖南卫视", "浙江卫视", "江苏卫视", "河南卫视", "东方卫视",
@@ -33,12 +29,10 @@ SPORTS = {
 }
 SUSPICIOUS = re.compile(
     r"博彩|赌博|下注|投注|娱乐城|返水|开户|彩票|赌场|"
-    r"casino|sportsbook|\\bbetting\\b|\\bbet now\\b|\\bodds\\b|"
+    r"casino|sportsbook|betting|bet now|odds|deposit bonus|free bonus|promo code",
     r"deposit bonus|free bonus|promo code",
     re.I,
 )
-
-
 def parse_playlist(path: Path):
     rows = []
     lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
@@ -49,7 +43,7 @@ def parse_playlist(path: Path):
         if not url.startswith(("http://", "https://")):
             continue
         name = line.rsplit(",", 1)[-1].strip()
-        name = re.sub(r"\\s+(?:4K|8K|FHD|HD|超清|高清|标清|备用)$", "", name, flags=re.I)
+        # Preserve canonical playlist names; aliases are normalized by check.py.
         if name not in CCTV | SATELLITES | SPORTS:
             continue
         group_match = re.search(r'group-title="([^"]+)"', line)
@@ -63,8 +57,6 @@ def parse_playlist(path: Path):
                 "host": urlsplit(url).hostname or "",
             })
     return rows
-
-
 def capture(row, out_dir: Path):
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", row["channel"])
     route_id = f"{safe}__{abs(hash(row['url'])):x}"[:90]
@@ -92,8 +84,6 @@ def capture(row, out_dir: Path):
         row.update(capture_ok=False, frames=[], ffmpeg_error=str(exc)[:1200])
     row["route_id"] = route_id
     return row
-
-
 def load_font():
     candidates = [
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -103,8 +93,6 @@ def load_font():
         if Path(path).exists():
             return ImageFont.truetype(path, 17)
     return ImageFont.load_default()
-
-
 def make_sheets(rows, out_dir: Path):
     font = load_font()
     by_channel = defaultdict(list)
@@ -135,10 +123,8 @@ def make_sheets(rows, out_dir: Path):
         sheet = Image.new("RGB", (cols*420, ((len(tiles)+cols-1)//cols)*270), "#202a36")
         for index, tile in enumerate(tiles):
             sheet.paste(tile, ((index % cols)*420, (index // cols)*270))
-        name = re.sub(r"[^A-Za-z0-9._-]+", "_", channel)
+        # Preserve canonical playlist names; aliases are normalized by check.py.
         sheet.save(sheet_dir / f"{name}.jpg", quality=88)
-
-
 def inspect_ocr(rows, out_dir: Path):
     try:
         import pytesseract
@@ -157,8 +143,6 @@ def inspect_ocr(rows, out_dir: Path):
                 continue
         row["ocr_suspicious_terms"] = sorted(set(found))
         row["manual_review_required"] = True
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--playlist", default="JIEGEX-IPTV.m3u")
@@ -192,7 +176,5 @@ def main():
     if not manifest["captured_route_count"]:
         raise SystemExit("FAIL: no frames captured; inspect manifest and source network restrictions.")
     print("Manual review is required; this job intentionally does not auto-approve or delete any stream.")
-
-
 if __name__ == "__main__":
     main()
