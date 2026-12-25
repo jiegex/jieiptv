@@ -1,0 +1,60 @@
+name: IPTV source frame audit
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "check.py"
+      - "scripts/audit_stream_frames.py"
+      - ".github/workflows/frame-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-frame-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install FFmpeg, CJK font and OCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk tesseract-ocr tesseract-ocr-chi-sim
+          python -m pip install --upgrade pip
+          python -m pip install pillow pytesseract
+
+      - name: Validate source-builder rules
+        run: python -m unittest discover -s tests -v
+
+      - name: Build a fresh candidate playlist
+        id: build
+        run: |
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          python3 check.py
+
+      - name: Capture frames from every selected target route
+        run: |
+          python3 scripts/audit_stream_frames.py \
+            --playlist JIEGEX-IPTV.m3u \
+            --out artifacts/source-frame-audit \
+            --build-start "${{ steps.build.outputs.started }}"
+
+      - name: Upload frame evidence and route manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-frame-audit-${{ github.run_id }}
+          path: artifacts/source-frame-audit/
+          if-no-files-found: warn
+          retention-days: 14
