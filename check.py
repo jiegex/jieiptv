@@ -225,13 +225,23 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
         return tag("📡 卫视频道")
     return None
 
+def is_source_body(url, body):
+    """Accept M3U feeds and simple name,URL TXT feeds without accepting error pages."""
+    if "#EXTM3U" in body or "#EXTINF" in body:
+        return True
+    return bool(
+        url.lower().endswith(".txt")
+        and re.search(r"(?m)^[^,\r\n]+,https?://", body)
+    )
+
+
 def fetch_text(url, retries=2):
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=SOURCE_TIMEOUT) as response:
                 body = response.read().decode("utf-8-sig", errors="ignore")
-            if "#EXTM3U" in body or "#EXTINF" in body:
+            if is_source_body(url, body):
                 return url, body
         except Exception:
             if attempt + 1 < retries:
@@ -371,8 +381,128 @@ def read_first_hls_segment(url, depth=0):
                                          segment_response.headers.get("Content-Type", "")))
         return is_media_payload(data, response.geturl(), content_type)
 
+# Exact channel + URL pairs confirmed to carry persistent hardcoded ad overlays,
+# wrong-channel gambling/card-game content, or streams that failed frame decoding.
+BLOCKED_ROUTES = {
+    "CCTV-5": {"http://38.75.136.137:98/gslb/dsdqpub/cctv5p.m3u8?auth=testpub", "http://107.150.60.122/live/cctv5hd.m3u8"},
+    "CCTV-6": {"http://69.30.245.50/live/cctv6.m3u8"},
+    "CCTV-7": {"http://69.30.245.50/live/cctv7.m3u8", "http://107.150.60.122/live/cctv7hd.m3u8"},
+    "CCTV-8": {"http://69.30.245.50/live/cctv8.m3u8"},
+    "CCTV-12": {"http://107.150.60.122/live/cctv12hd.m3u8"},
+    "CCTV-13": {"http://74.91.26.218:82/live/cctv13hd.m3u8"},
+    "CCTV-14": {"http://198.204.228.26/live/cctv14hd.m3u8"},
+    "CCTV-15": {"http://204.12.221.218:8181/3m1080p/cctv15.m3u8", "http://74.91.26.218:82/live/cctv15hd.m3u8"},
+    "CCTV-16": {"http://38.75.136.137:98/gslb/dsdqbv/cctv16hd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/cctv16hd.m3u8?auth=testpub"},
+    "天津卫视": {
+        "http://107.150.60.122/live/tjwshd.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=tjwshd",
+        "http://38.75.136.137:98/gslb/dsdqpub/tjwshd.m3u8?auth=testpub",
+    },
+    "海南卫视": {"http://120.76.248.139/live/bfgd/4200000473.m3u8"},
+    "山东卫视": {"http://107.150.60.122/live/sdwshd.m3u8", "http://38.75.136.137:98/gslb/dsdqpub/sdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=sdwshd"},
+    "吉林卫视": {
+        "http://107.150.60.122/live/jlwshd.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=jlwshd",
+        "http://38.75.136.137:98/gslb/dsdqpub/jlwshd.m3u8?auth=testpub",
+    },
+    "河南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/hawshd.m3u8?auth=testpub", "http://107.150.60.122/live/hawshd.m3u8"},
+    "河北卫视": {"http://38.75.136.137:98/gslb/dsdqpub/hewshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=hewshd"},
+    "湖北卫视": {"http://107.150.60.122/live/hbwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=hbwshd", "http://120.76.248.139/live/bfgd/4200000102.m3u8"},
+    "广东卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gdwshd", "http://120.76.248.139/live/bfgd/4200000092.m3u8"},
+    "山西卫视": {"http://107.150.60.122/live/sxwshd.m3u8"},
+    "宁夏卫视": {
+        "http://198.204.228.26/live/nxws.m3u8",
+        "http://107.150.60.122/live/nxws.m3u8",
+        "https://live.264788.xyz/channel/ningxiaweishi?streamid=e1236348f815c36a0429357e5b5c5f10&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "四川卫视": {
+        "http://38.75.136.137:98/gslb/dsdqpub/scwshd.m3u8?auth=testpub",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=scwshd",
+        "http://107.150.60.122/live/scwshd.m3u8",
+        "https://live.264788.xyz/channel/sichuanweishi4k?streamid=401bf692a1a8b91298f26077d53316d6&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "广西卫视": {"http://107.150.60.122/live/gxwshd.m3u8", "http://198.204.228.26/live/gxwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gxwshd", "http://38.75.136.137:98/gslb/dsdqpub/gxwshd.m3u8?auth=testpub"},
+    "江苏卫视": {"http://38.75.136.137:98/gslb/dsdqbv/jswshd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/jswshd.m3u8?auth=testpub", "http://107.150.60.122/live/jswshd.m3u8"},
+    "深圳卫视": {"http://38.75.136.137:98/gslb/dsdqpub/szwshd.m3u8?auth=testpub"},
+    "东南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/dnwshd.m3u8?auth=testpub"},
+    "新疆卫视": {
+        "http://198.204.228.26/live/xjws.m3u8","http://38.75.136.137:98/gslb/dsdqpub/xjws.m3u8?auth=testpub"},
+    "北京卫视": {"http://107.150.60.122/live/bjwshd.m3u8"},
+    "黑龙江卫视": {
+        "http://38.75.136.137:98/gslb/dsdqpub/hljwshd.m3u8?auth=testpub",
+        "http://107.150.60.122/live/hljwshd.m3u8",
+        "http://198.204.228.26/live/hljwshd.m3u8",
+    },
+    "青海卫视": {
+        "http://120.76.248.139/live/bfgd/4200000111.m3u8",
+        "http://107.150.60.122/live/qhws.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=qhws",
+    },
+    "甘肃卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gswshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gswshd", "http://120.76.248.139/live/bfgd/4200000119.m3u8"},
+    "重庆卫视": {"http://107.150.60.122/live/cqwshd.m3u8"},
+    "浙江卫视": {"http://38.75.136.137:98/gslb/dsdqpub/zjwshd.m3u8?auth=testpub"},
+    "东方卫视": {"http://38.75.136.137:98/gslb/dsdqbv/dfwshd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/dfwshd.m3u8?auth=testpub"},
+    "陕西卫视": {
+        "http://192.151.150.154/live/snwshd.m3u8",
+        "http://107.150.60.122/live/snwshd.m3u8",
+        "https://live.264788.xyz/channel/shaanxiweishi?streamid=9dc887dba8ecb4e4143baf4f2373800c&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "广东体育": {
+        "http://38.75.136.137:98/gslb/dsdqpub/gdty.m3u8?auth=testpub",
+        "http://r.jdshipin.com/LiYdg",
+    },
+    "天津体育": {
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=tjtv5",
+        "http://38.75.136.137:98/gslb/dsdqpub/tjtv5.m3u8?auth=testpub",
+    },
+    "辽宁卫视": {
+        "http://198.204.228.26/live/lnwshd.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=lnwshd",
+        "http://38.75.136.137:98/gslb/dsdqpub/lnwshd.m3u8?auth=testpub",
+    },
+    "江西卫视": {
+        "http://38.75.136.137:98/gslb/dsdqpub/jxwshd.m3u8?auth=testpub",
+        "https://live.264788.xyz/channel/jiangxiweishi?streamid=555198f31caa33506ac6abb70d788959&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "内蒙古卫视": {
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=nmgws",
+        "https://live.264788.xyz/channel/neimengguweishi?streamid=81a015dbecf3031d7d847b7a9b059f67&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "西藏卫视": {
+        "https://live.264788.xyz/channel/xizangweishi?streamid=4b4e8ea919f1cfd5e43deed1d1675251&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+    "新疆卫视": {
+        "https://live.264788.xyz/channel/xinjiangweishi?streamid=4f481f56ae39ce5d24203471de9df635&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
+    },
+}
+
+
+def is_blocked_route(item):
+    """Block only an exact canonical-channel + URL pair; never ban a whole host."""
+    extinf, url = item
+    channel = extinf.rsplit(",", 1)[-1].strip()
+    return url in BLOCKED_ROUTES.get(channel, set())
+
+
+def blocked_route_reason(item):
+    """Return the review reason for a blocked channel/URL pair."""
+    if not is_blocked_route(item):
+        return ""
+    extinf, url = item
+    channel = extinf.rsplit(",", 1)[-1].strip()
+    if channel == "天津体育":
+        return "wrong_channel_or_card_game_content"
+    if "live.264788.xyz/" in url or "r.jdshipin.com/" in url:
+        return "decode_failure"
+    if channel == "黑龙江卫视" and "107.150.60.122" in url:
+        return "decode_failure"
+    return "persistent_hardcoded_ad_overlay"
+
+
 def verify_stream(item):
     extinf, url = item
+    if is_blocked_route(item):
+        return None
     started = time.monotonic()
     try:
         if read_first_hls_segment(url):

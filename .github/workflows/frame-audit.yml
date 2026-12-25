@@ -1,0 +1,42 @@
+name: IPTV source frame audit
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "check.py"
+      - "scripts/audit_stream_frames.py"
+      - ".github/workflows/frame-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: source-frame-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout pull request merge ref (base tools + PR source changes)
+        uses: actions/checkout@v4
+      - name: Install FFmpeg, CJK font and OCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk tesseract-ocr tesseract-ocr-chi-sim
+          python -m pip install pillow pytesseract
+      - name: Validate source-builder and audit scripts
+        run: |
+          python -m unittest discover -s tests -v
+          python -m py_compile check.py scripts/audit_stream_frames.py
+      - name: Probe and capture target source routes
+        run: |
+          python3 scripts/audit_stream_frames.py \
+            --out artifacts/source-frame-audit
+      - name: Upload frame sheets and route manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-frame-audit-${{ github.run_id }}
+          path: artifacts/source-frame-audit/
+          if-no-files-found: warn
+          retention-days: 14
