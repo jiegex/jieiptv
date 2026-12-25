@@ -28,6 +28,7 @@ EXTRA = [
     RAW + "/ssili126/tv/main/itvlist.m3u",
     RAW + "/YanG-1989/m3u/main/Gather.m3u",
     RAW + "/suxuang/myIPTV/main/ipv4.m3u",
+    RAW + "/iptvjs/iptv/main/txt/fmml_ysp.txt",
     "https://iptv-org.github.io/iptv/categories/sports.m3u",
     RAW + "/iptv-org/iptv/master/streams/hk.m3u",
     RAW + "/iptv-org/iptv/master/streams/tw.m3u",
@@ -43,7 +44,7 @@ STREAM_TIMEOUT = 8
 MIN_VALID_CHANNELS = 30
 SOURCE_WORKERS = 12
 CHECK_WORKERS = 24
-MAX_BACKUPS = 2
+MAX_BACKUPS = 4
 
 KEEP_SATELLITES = [
     "北京卫视", "湖南卫视", "浙江卫视", "江苏卫视", "河南卫视",
@@ -126,9 +127,15 @@ def ensure_logo(name):
 
 def clean_name(raw):
     name = raw.strip().translate(TRAD_MAP)
+    # Normalize common TXT source suffixes such as CCTV-5+_体育赛事.
+    if re.match(r"^CCTV[- ]?\d{1,2}\+?[_\s]", name, re.I):
+        name = re.split(r"[_\s]", name, maxsplit=1)[0]
     name = re.sub(r"CCTV-?5\+", "CCTV-5+", name, flags=re.I)
     name = re.sub(r"CCTV-?5(?!\+)", "CCTV-5", name, flags=re.I)
     name = re.sub(r"\[.*?\]|\(.*?\)|高清|HD|FHD|4K|超清|标清|备用|粤语|国语|\d+M|\d+P", "", name, flags=re.I).strip()
+    cctv = re.fullmatch(r"CCTV[- ]?(\d{1,2})(\+?)", name, re.I)
+    if cctv:
+        return f"CCTV-{int(cctv.group(1))}{cctv.group(2)}"
     aliases = {
         "上海东方卫视": "东方卫视", "上海卫视": "东方卫视",
         "福建东南卫视": "东南卫视", "福建卫视": "东南卫视",
@@ -188,7 +195,7 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
     def tag(group):
         return f'#EXTINF:-1 tvg-name="{name}" tvg-logo="{logo}" group-title="{group}",{name}'
 
-    if re.fullmatch(r"CCTV[- ]?5\\+?", name, re.I) or any(
+    if re.fullmatch(r"CCTV[- ]?5\+?", name, re.I) or any(
         token.lower() in name.lower() for token in ("广东体育", "五星体育", "纬来体育", "东森体育", "ELTA体育", "Now Sports", "劲爆体育")
     ):
         return tag("🏅 体育频道")
@@ -208,9 +215,9 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
         return tag("🌏 港澳频道")
     if any(k.lower() in name.lower() for k in NEWS_KW):
         return tag("🌏 港澳频道")
-    if re.fullmatch(r"CCTV[- ]?(?:[1-4]|[6-9]|1[0-7])\\+?", name, re.I):
+    if re.fullmatch(r"CCTV[- ]?(?:[1-4]|[6-9]|1[0-7])", name, re.I):
         return tag("📺 央视频道")
-    if "央视频道" in source_group or re.match(r"CCTV[- ]?\\d", name, re.I):
+    if "央视频道" in source_group or re.match(r"CCTV[- ]?\d", name, re.I):
         return tag("📺 央视频道")
     if name in KEEP_SATELLITES:
         return tag("📡 卫视频道")
@@ -263,6 +270,7 @@ def parse_m3u(body, seen, candidates, **kwargs):
                 candidates.append((formatted, url))
                 seen.add(url)
 
+
 def parse_text_source(body, seen, candidates):
     """Parse simple name,URL TXT feeds while preserving exact channel aliases."""
     for raw_line in body.splitlines():
@@ -281,6 +289,29 @@ def parse_text_source(body, seen, candidates):
                 ensure_logo(station)
                 candidates.append((formatted, url))
                 seen.add(url)
+
+
+def stream_host(url):
+    """Return the host only; ports on one server do not count as diversity."""
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def select_diverse_routes(entries, limit):
+    """Keep the fastest route per distinct host; never pad with same-host copies."""
+    selected = []
+    seen_hosts = set()
+    for item in sorted(entries, key=lambda entry: entry[0]):
+        host = stream_host(item[2])
+        if not host or host in seen_hosts:
+            continue
+        selected.append(item)
+        seen_hosts.add(host)
+        if len(selected) >= limit:
+            break
+    return selected
 
 
 def parse_hls_target(body, base_url):
@@ -353,11 +384,21 @@ def read_first_hls_segment(url, depth=0):
 # Exact channel + URL pairs confirmed to carry persistent hardcoded ad overlays,
 # wrong-channel gambling/card-game content, or streams that failed frame decoding.
 BLOCKED_ROUTES = {
+    "CCTV-3": {"http://107.150.60.122/live/cctv3hd.m3u8", "http://69.30.245.50/live/cctv3.m3u8"},
+    "CCTV-2": {"http://107.150.60.122/live/cctv2hd.m3u8", "http://198.204.228.26/live/cctv2hd.m3u8"},
+    "CCTV-4": {"http://38.75.136.137:98/gslb/dsdqpub/cctv4k.m3u8?auth=testpub", "http://107.150.60.122/live/cctv4hd.m3u8"},
+    "CCTV-9": {"http://198.204.228.26/live/cctv9hd.m3u8", "http://107.150.60.122/live/cctv9hd.m3u8"},
+    "CCTV-10": {"http://69.30.245.50/live/cctv10.m3u8"},
+    "CCTV-11": {"http://204.12.221.218:8181/3m1080p/cctv11.m3u8", "http://198.204.228.26/live/cctv11hd.m3u8"},
     "CCTV-5": {"http://38.75.136.137:98/gslb/dsdqpub/cctv5p.m3u8?auth=testpub", "http://107.150.60.122/live/cctv5hd.m3u8"},
-    "CCTV-6": {"http://69.30.245.50/live/cctv6.m3u8"},
-    "CCTV-7": {"http://69.30.245.50/live/cctv7.m3u8"},
+    "CCTV-6": {"http://69.30.245.50/live/cctv6.m3u8", "http://198.204.228.26/live/cctv6hd.m3u8"},
+    "CCTV-7": {"http://69.30.245.50/live/cctv7.m3u8", "http://107.150.60.122/live/cctv7hd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv7hd"},
     "CCTV-8": {"http://69.30.245.50/live/cctv8.m3u8"},
     "CCTV-12": {"http://107.150.60.122/live/cctv12hd.m3u8"},
+    "CCTV-13": {"http://74.91.26.218:82/live/cctv13hd.m3u8"},
+    "CCTV-14": {"http://198.204.228.26/live/cctv14hd.m3u8", "http://38.75.136.137:98/gslb/dsdqbv/cctv14hd.m3u8?auth=test20251009"},
+    "CCTV-15": {"http://204.12.221.218:8181/3m1080p/cctv15.m3u8", "http://74.91.26.218:82/live/cctv15hd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv15hd", "http://198.204.228.26/live/cctv15hd.m3u8"},
+    "CCTV-17": {"http://38.75.136.137:98/gslb/dsdqbv/cctv17hd.m3u8?auth=test20251009"},
     "CCTV-16": {"http://38.75.136.137:98/gslb/dsdqbv/cctv16hd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/cctv16hd.m3u8?auth=testpub"},
     "天津卫视": {
         "http://107.150.60.122/live/tjwshd.m3u8",
@@ -365,33 +406,46 @@ BLOCKED_ROUTES = {
         "http://38.75.136.137:98/gslb/dsdqpub/tjwshd.m3u8?auth=testpub",
     },
     "海南卫视": {"http://120.76.248.139/live/bfgd/4200000473.m3u8"},
-    "山东卫视": {"http://107.150.60.122/live/sdwshd.m3u8"},
+    "山东卫视": {"http://107.150.60.122/live/sdwshd.m3u8", "http://38.75.136.137:98/gslb/dsdqpub/sdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=sdwshd", "http://198.204.228.26/live/sdwshd.m3u8"},
     "吉林卫视": {
+        "http://198.204.228.26/live/jlwshd.m3u8",
         "http://107.150.60.122/live/jlwshd.m3u8",
         "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=jlwshd",
         "http://38.75.136.137:98/gslb/dsdqpub/jlwshd.m3u8?auth=testpub",
     },
     "河南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/hawshd.m3u8?auth=testpub", "http://107.150.60.122/live/hawshd.m3u8"},
     "河北卫视": {"http://38.75.136.137:98/gslb/dsdqpub/hewshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=hewshd"},
-    "湖北卫视": {"http://107.150.60.122/live/hbwshd.m3u8"},
-    "广东卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gdwshd"},
-    "山西卫视": {"http://107.150.60.122/live/sxwshd.m3u8"},
+    "湖南卫视": {
+        "http://74.91.26.218:82/live/hnwshd.m3u8",
+        "http://107.150.60.122/live/hnwshd.m3u8",
+        "http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8",
+    },
+    "湖北卫视": {"http://107.150.60.122/live/hbwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=hbwshd", "http://120.76.248.139/live/bfgd/4200000102.m3u8"},
+    "广东卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gdwshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gdwshd", "http://120.76.248.139/live/bfgd/4200000092.m3u8", "http://107.150.60.122/live/gdwshd.m3u8"},
+    "山西卫视": {"http://107.150.60.122/live/sxwshd.m3u8", "http://204.12.221.218:8181/3m1080p/sxws.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=sxwshd"},
     "宁夏卫视": {
         "http://198.204.228.26/live/nxws.m3u8",
         "http://107.150.60.122/live/nxws.m3u8",
         "https://live.264788.xyz/channel/ningxiaweishi?streamid=e1236348f815c36a0429357e5b5c5f10&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
     "四川卫视": {
+        "http://38.75.136.137:98/gslb/dsdqpub/scwshd.m3u8?auth=testpub",
         "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=scwshd",
         "http://107.150.60.122/live/scwshd.m3u8",
         "https://live.264788.xyz/channel/sichuanweishi4k?streamid=401bf692a1a8b91298f26077d53316d6&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
-    "广西卫视": {"http://107.150.60.122/live/gxwshd.m3u8", "http://198.204.228.26/live/gxwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gxwshd"},
-    "江苏卫视": {"http://38.75.136.137:98/gslb/dsdqbv/jswshd.m3u8?auth=test20251009"},
-    "深圳卫视": {"http://38.75.136.137:98/gslb/dsdqpub/szwshd.m3u8?auth=testpub"},
-    "东南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/dnwshd.m3u8?auth=testpub"},
-    "新疆卫视": {"http://38.75.136.137:98/gslb/dsdqpub/xjws.m3u8?auth=testpub"},
-    "北京卫视": {"http://107.150.60.122/live/bjwshd.m3u8"},
+    "广西卫视": {"http://107.150.60.122/live/gxwshd.m3u8", "http://198.204.228.26/live/gxwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gxwshd", "http://38.75.136.137:98/gslb/dsdqpub/gxwshd.m3u8?auth=testpub", "http://120.76.248.139/live/bfgd/4200000116.m3u8"},
+    "江苏卫视": {"http://38.75.136.137:98/gslb/dsdqbv/jswshd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/jswshd.m3u8?auth=testpub", "http://107.150.60.122/live/jswshd.m3u8"},
+    "深圳卫视": {"http://38.75.136.137:98/gslb/dsdqpub/szwshd.m3u8?auth=testpub", "http://107.150.60.122/live/szwshd.m3u8"},
+    "东南卫视": {"http://38.75.136.137:98/gslb/dsdqpub/dnwshd.m3u8?auth=testpub", "http://107.150.60.122/live/dnwshd.m3u8"},
+    "新疆卫视": {
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=xjws",
+        "http://107.150.60.122/live/xjws.m3u8",
+        "http://198.204.228.26/live/xjws.m3u8","http://38.75.136.137:98/gslb/dsdqpub/xjws.m3u8?auth=testpub"},
+    "北京卫视": {"http://107.150.60.122/live/bjwshd.m3u8", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=bjwshd"},
+    "安徽卫视": {"http://107.150.60.122/live/ahwshd.m3u8", "http://198.204.228.26/live/ahwshd.m3u8"},
+    "贵州卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gzwshd.m3u8?auth=testpub", "http://107.150.60.122/live/gzwshd.m3u8"},
+    "云南卫视": {"http://192.151.150.154/live/ynwshd.m3u8", "http://107.150.60.122/live/ynwshd.m3u8"},
     "黑龙江卫视": {
         "http://38.75.136.137:98/gslb/dsdqpub/hljwshd.m3u8?auth=testpub",
         "http://107.150.60.122/live/hljwshd.m3u8",
@@ -400,11 +454,12 @@ BLOCKED_ROUTES = {
     "青海卫视": {
         "http://120.76.248.139/live/bfgd/4200000111.m3u8",
         "http://107.150.60.122/live/qhws.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=qhws",
     },
-    "甘肃卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gswshd.m3u8?auth=testpub"},
+    "甘肃卫视": {"http://38.75.136.137:98/gslb/dsdqpub/gswshd.m3u8?auth=testpub", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=gswshd", "http://120.76.248.139/live/bfgd/4200000119.m3u8"},
     "重庆卫视": {"http://107.150.60.122/live/cqwshd.m3u8"},
-    "浙江卫视": {"http://38.75.136.137:98/gslb/dsdqpub/zjwshd.m3u8?auth=testpub"},
-    "东方卫视": {"http://38.75.136.137:98/gslb/dsdqbv/dfwshd.m3u8?auth=test20251009"},
+    "浙江卫视": {"http://38.75.136.137:98/gslb/dsdqpub/zjwshd.m3u8?auth=testpub", "http://107.150.60.122/live/zjwshd.m3u8"},
+    "东方卫视": {"http://38.75.136.137:98/gslb/dsdqbv/dfwshd.m3u8?auth=test20251009", "http://38.75.136.137:98/gslb/dsdqpub/dfwshd.m3u8?auth=testpub", "http://107.150.60.122/live/dfwshd.m3u8"},
     "陕西卫视": {
         "http://192.151.150.154/live/snwshd.m3u8",
         "http://107.150.60.122/live/snwshd.m3u8",
@@ -419,16 +474,24 @@ BLOCKED_ROUTES = {
         "http://38.75.136.137:98/gslb/dsdqpub/tjtv5.m3u8?auth=testpub",
     },
     "辽宁卫视": {
+        "http://204.12.221.218:8181/3m1080p/lnws.m3u8",
+        "http://107.150.60.122/live/lnwshd.m3u8",
+        "http://198.204.228.26/live/lnwshd.m3u8",
         "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=lnwshd",
         "http://38.75.136.137:98/gslb/dsdqpub/lnwshd.m3u8?auth=testpub",
     },
     "江西卫视": {
+        "http://107.150.60.122/live/jxwshd.m3u8",
+        "http://38.75.136.137:98/gslb/dsdqpub/jxwshd.m3u8?auth=testpub",
         "https://live.264788.xyz/channel/jiangxiweishi?streamid=555198f31caa33506ac6abb70d788959&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
     "内蒙古卫视": {
+        "http://107.150.60.122/live/nmgws.m3u8",
+        "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=nmgws",
         "https://live.264788.xyz/channel/neimengguweishi?streamid=81a015dbecf3031d7d847b7a9b059f67&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
     "西藏卫视": {
+        "http://107.150.60.122/live/xzws.m3u8",
         "https://live.264788.xyz/channel/xizangweishi?streamid=4b4e8ea919f1cfd5e43deed1d1675251&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk",
     },
     "新疆卫视": {
@@ -452,6 +515,8 @@ def blocked_route_reason(item):
     channel = extinf.rsplit(",", 1)[-1].strip()
     if channel == "天津体育":
         return "wrong_channel_or_card_game_content"
+    if "hlsal-ldvt.qing.mgtv.com/" in url:
+        return "dynamic_or_expiring_token"
     if "live.264788.xyz/" in url or "r.jdshipin.com/" in url:
         return "decode_failure"
     if channel == "黑龙江卫视" and "107.150.60.122" in url:
@@ -486,7 +551,10 @@ def main():
     for url in EXTRA:
         body = source_data.get(url, "")
         if body:
-            parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
+            if url.endswith("/fmml_ysp.txt"):
+                parse_text_source(body, seen, candidates)
+            else:
+                parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
     for url in custom:
         if source_data.get(url):
             parse_m3u(source_data[url], seen, candidates, force_fb=True)
@@ -572,7 +640,7 @@ def main():
     for key in sorted_keys:
         group, name = key
         limit = 1 if group == "🏙️地方频道" else MAX_BACKUPS
-        for _, ext, url in sorted(output_groups[key], key=lambda x: x[0])[:limit]:
+        for _, ext, url in select_diverse_routes(output_groups[key], limit):
             lines.extend((ext, url))
             kept += 1
 
