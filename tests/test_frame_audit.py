@@ -26,6 +26,11 @@ class FrameAuditAndTxtFeedTest(unittest.TestCase):
     def test_blocklist_matches_exact_channel_and_route_pair_only(self):
         blocked_url = "http://69.30.245.50/live/cctv6.m3u8"
         self.assertTrue(check.is_blocked_route(("#EXTINF:-1,CCTV-6", blocked_url)))
+        self.assertEqual(check.blocked_route_reason(("#EXTINF:-1,CCTV-6", blocked_url)), "persistent_hardcoded_ad_overlay")
+        self.assertEqual(
+            check.blocked_route_reason(("#EXTINF:-1,天津体育", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=tjtv5")),
+            "wrong_channel_or_card_game_content",
+        )
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-8", blocked_url)))
         self.assertFalse(check.is_blocked_route(("#EXTINF:-1,CCTV-6", "http://clean.example/cctv6.m3u8")))
 

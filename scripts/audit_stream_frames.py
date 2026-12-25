@@ -197,7 +197,11 @@ def main():
         "candidate_route_count": len(candidates) + len(blocked),
         "blocked_route_count": len(blocked),
         "blocked_routes": [
-            {"channel": ext.rsplit(",", 1)[-1].strip(), "url": url}
+            {
+                "channel": ext.rsplit(",", 1)[-1].strip(),
+                "url": url,
+                "reason": check.blocked_route_reason((ext, url)),
+            }
             for ext, url in blocked
         ],
         "selected_route_count": len(rows),

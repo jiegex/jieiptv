@@ -430,6 +430,21 @@ def is_blocked_route(item):
     return url in BLOCKED_ROUTES.get(channel, set())
 
 
+def blocked_route_reason(item):
+    """Return the review reason for a blocked channel/URL pair."""
+    if not is_blocked_route(item):
+        return ""
+    extinf, url = item
+    channel = extinf.rsplit(",", 1)[-1].strip()
+    if channel == "天津体育":
+        return "wrong_channel_or_card_game_content"
+    if "live.264788.xyz/" in url or "r.jdshipin.com/" in url:
+        return "decode_failure"
+    if channel == "黑龙江卫视" and "107.150.60.122" in url:
+        return "decode_failure"
+    return "persistent_hardcoded_ad_overlay"
+
+
 def verify_stream(item):
     extinf, url = item
     if is_blocked_route(item):
