@@ -28,6 +28,7 @@ EXTRA = [
     RAW + "/ssili126/tv/main/itvlist.m3u",
     RAW + "/YanG-1989/m3u/main/Gather.m3u",
     RAW + "/suxuang/myIPTV/main/ipv4.m3u",
+    RAW + "/iptvjs/iptv/main/txt/fmml_ysp.txt",
     "https://iptv-org.github.io/iptv/categories/sports.m3u",
     RAW + "/iptv-org/iptv/master/streams/hk.m3u",
     RAW + "/iptv-org/iptv/master/streams/tw.m3u",
@@ -43,7 +44,7 @@ STREAM_TIMEOUT = 8
 MIN_VALID_CHANNELS = 30
 SOURCE_WORKERS = 12
 CHECK_WORKERS = 24
-MAX_BACKUPS = 2
+MAX_BACKUPS = 4
 
 KEEP_SATELLITES = [
     "北京卫视", "湖南卫视", "浙江卫视", "江苏卫视", "河南卫视",
@@ -126,9 +127,15 @@ def ensure_logo(name):
 
 def clean_name(raw):
     name = raw.strip().translate(TRAD_MAP)
+    # Normalize common TXT source suffixes such as CCTV-5+_体育赛事.
+    if re.match(r"^CCTV[- ]?\d{1,2}\+?[_\s]", name, re.I):
+        name = re.split(r"[_\s]", name, maxsplit=1)[0]
     name = re.sub(r"CCTV-?5\+", "CCTV-5+", name, flags=re.I)
     name = re.sub(r"CCTV-?5(?!\+)", "CCTV-5", name, flags=re.I)
     name = re.sub(r"\[.*?\]|\(.*?\)|高清|HD|FHD|4K|超清|标清|备用|粤语|国语|\d+M|\d+P", "", name, flags=re.I).strip()
+    cctv = re.fullmatch(r"CCTV[- ]?(\d{1,2})(\+?)", name, re.I)
+    if cctv:
+        return f"CCTV-{int(cctv.group(1))}{cctv.group(2)}"
     aliases = {
         "上海东方卫视": "东方卫视", "上海卫视": "东方卫视",
         "福建东南卫视": "东南卫视", "福建卫视": "东南卫视",
@@ -188,7 +195,7 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
     def tag(group):
         return f'#EXTINF:-1 tvg-name="{name}" tvg-logo="{logo}" group-title="{group}",{name}'
 
-    if re.fullmatch(r"CCTV[- ]?5\\+?", name, re.I) or any(
+    if re.fullmatch(r"CCTV[- ]?5\+?", name, re.I) or any(
         token.lower() in name.lower() for token in ("广东体育", "五星体育", "纬来体育", "东森体育", "ELTA体育", "Now Sports", "劲爆体育")
     ):
         return tag("🏅 体育频道")
@@ -208,9 +215,9 @@ def classify(extinf, is_primary=False, is_sports=False, force_fb=False):
         return tag("🌏 港澳频道")
     if any(k.lower() in name.lower() for k in NEWS_KW):
         return tag("🌏 港澳频道")
-    if re.fullmatch(r"CCTV[- ]?(?:[1-4]|[6-9]|1[0-7])\\+?", name, re.I):
+    if re.fullmatch(r"CCTV[- ]?(?:[1-4]|[6-9]|1[0-7])", name, re.I):
         return tag("📺 央视频道")
-    if "央视频道" in source_group or re.match(r"CCTV[- ]?\\d", name, re.I):
+    if "央视频道" in source_group or re.match(r"CCTV[- ]?\d", name, re.I):
         return tag("📺 央视频道")
     if name in KEEP_SATELLITES:
         return tag("📡 卫视频道")
@@ -252,6 +259,50 @@ def parse_m3u(body, seen, candidates, **kwargs):
                 ensure_logo(station)
                 candidates.append((formatted, url))
                 seen.add(url)
+
+
+def parse_text_source(body, seen, candidates):
+    """Parse simple name,URL TXT feeds while preserving exact channel aliases."""
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "#genre#" in line.lower() or "," not in line:
+            continue
+        raw_name, raw_urls = line.split(",", 1)
+        urls = re.split(r"#(?=https?://)", raw_urls.strip(), flags=re.I)
+        for url in urls:
+            url = url.strip()
+            if not url.lower().startswith(("http://", "https://")) or url in seen:
+                continue
+            formatted = classify(f"#EXTINF:-1,{raw_name.strip()}")
+            if formatted:
+                station = clean_name(raw_name)
+                ensure_logo(station)
+                candidates.append((formatted, url))
+                seen.add(url)
+
+
+def stream_host(url):
+    """Return the host only; ports on one server do not count as diversity."""
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def select_diverse_routes(entries, limit):
+    """Keep the fastest route per distinct host; never pad with same-host copies."""
+    selected = []
+    seen_hosts = set()
+    for item in sorted(entries, key=lambda entry: entry[0]):
+        host = stream_host(item[2])
+        if not host or host in seen_hosts:
+            continue
+        selected.append(item)
+        seen_hosts.add(host)
+        if len(selected) >= limit:
+            break
+    return selected
+
 
 def parse_hls_target(body, base_url):
     """Return the lightest master variant or latest media segment."""
@@ -345,7 +396,10 @@ def main():
     for url in EXTRA:
         body = source_data.get(url, "")
         if body:
-            parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
+            if url.endswith("/fmml_ysp.txt"):
+                parse_text_source(body, seen, candidates)
+            else:
+                parse_m3u(body, seen, candidates, is_sports=("sports.m3u" in url))
     for url in custom:
         if source_data.get(url):
             parse_m3u(source_data[url], seen, candidates, force_fb=True)
@@ -431,7 +485,7 @@ def main():
     for key in sorted_keys:
         group, name = key
         limit = 1 if group == "🏙️地方频道" else MAX_BACKUPS
-        for _, ext, url in sorted(output_groups[key], key=lambda x: x[0])[:limit]:
+        for _, ext, url in select_diverse_routes(output_groups[key], limit):
             lines.extend((ext, url))
             kept += 1
 
