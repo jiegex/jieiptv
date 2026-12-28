@@ -43,6 +43,7 @@ class SourceHttp {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
         let response;
+        let body;
         try {
           // Cloudflare Workers controls User-Agent; explicitly setting it can throw
           // TypeError before any request reaches the network.
@@ -52,12 +53,12 @@ class SourceHttp {
             signal: controller.signal,
           });
           response = await this.fetchImpl(request);
+          diagnostic.status = String(response.status);
+          if (response.ok) body = await response.text();
         } finally {
           clearTimeout(timeoutId);
         }
-        diagnostic.status = String(response.status);
         if (!response.ok) { diagnostic.errorType = "http-status"; diagnostic.elapsedMs = Date.now() - startedAt; failures.push(diagnostic); continue; }
-        const body = await response.text();
         diagnostic.elapsedMs = Date.now() - startedAt;
         if (!isValidM3u(body)) { diagnostic.errorType = "invalid-playlist-header"; failures.push(diagnostic); continue; }
         return { body, source: candidate.source, revision };
