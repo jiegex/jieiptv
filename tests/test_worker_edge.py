@@ -22,6 +22,8 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn("https://raw.githubusercontent.com/jiegex/jieiptv/${revision}/", self.worker)
         self.assertIn("https://cdn.jsdelivr.net/gh/jiegex/jieiptv@${revision}/", self.worker)
         self.assertNotIn("jieiptv@main/", self.worker)
+        self.assertIn('351a8a169970daf4072ac2adf699737a01d49669', self.worker)
+        self.assertNotIn('/commits/main', self.worker)
 
     def test_only_complete_m3u_is_cached_and_served(self):
         self.assertIn("function isValidM3u(body)", self.worker)

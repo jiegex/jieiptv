@@ -5,9 +5,7 @@ const CORS = {
   "Access-Control-Max-Age": "86400",
   "Access-Control-Expose-Headers": "X-VELA-Worker-Version, X-VELA-Distribution-Revision, X-VELA-Source, X-VELA-Upstream-Revision, X-VELA-Content-SHA256, X-VELA-Proxy, X-VELA-Stale",
 };
-const DEFAULT_PLAYLIST_REVISION = "d26bccf8d9227aeccc2e07902c0dc413c85b877d";
-const REVISION_API = "https://api.github.com/repos/jiegex/jieiptv/commits/main";
-const REVISION_CACHE_KEY = new Request("https://velatv.jiegex.workers.dev/__vela-source-revision", { method: "GET" });
+const DEFAULT_PLAYLIST_REVISION = "351a8a169970daf4072ac2adf699737a01d49669";
 const SOURCES = {
   "/live.m3u": "JIEGEX-IPTV.m3u",
   "/JIEGEX-IPTV.m3u": "JIEGEX-IPTV.m3u",
@@ -21,27 +19,8 @@ function isValidM3u(body) {
 function isCommitSha(value) { return typeof value === "string" && /^[a-f0-9]{40}$/i.test(value); }
 function workerVersion(env) { return env?.CF_VERSION_METADATA?.id || "unavailable"; }
 function distributionRevision(env) { return env?.VELA_DISTRIBUTION_REVISION || "unversioned"; }
-async function resolvePlaylistRevision(fetchImpl, cache, timeoutMs) {
-  if (cache) {
-    try {
-      const cached = await cache.match(REVISION_CACHE_KEY);
-      if (cached) { const value = await cached.json(); if (isCommitSha(value?.sha)) return value.sha; }
-    } catch {}
-  }
-  try {
-    const response = await fetchImpl(REVISION_API, {
-      method: "GET",
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "JIEGEX-VELA-Playlist-Edge/1.0" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) throw new Error("GitHub revision lookup failed");
-    const payload = await response.json();
-    if (!isCommitSha(payload?.sha)) throw new Error("GitHub returned an invalid revision");
-    if (cache) {
-      try { await cache.put(REVISION_CACHE_KEY, Response.json({ sha: payload.sha }, { headers: { "Cache-Control": "public, max-age=60" } })); } catch {}
-    }
-    return payload.sha;
-  } catch { return DEFAULT_PLAYLIST_REVISION; }
+async function resolvePlaylistRevision() {
+  return DEFAULT_PLAYLIST_REVISION;
 }
 function playlistCandidates(file, revision) {
   if (!isCommitSha(revision) || !Object.values(SOURCES).includes(file)) throw new Error("Unapproved playlist source");
