@@ -67,14 +67,14 @@ class PlaylistRulesTest(unittest.TestCase):
             sports = f'group-title="🏅 体育频道",{channel}'
             self.assertIn(central, playlist)
             self.assertIn(sports, playlist)
-        self.assertLess(
-            playlist.index('group-title="📺 央视频道",CCTV-5'),
-            playlist.index('group-title="📺 央视频道",CCTV-5+')
-        )
-        self.assertLess(
-            playlist.index('group-title="📺 央视频道",CCTV-5+'),
-            playlist.index('group-title="📺 央视频道",CCTV-6')
-        )
+        central_entries = [
+            (line.rsplit(",", 1)[-1], index)
+            for index, line in enumerate(playlist.splitlines())
+            if 'group-title="📺 央视频道"' in line and "," in line
+        ]
+        central_positions = {name: index for name, index in central_entries}
+        self.assertLess(central_positions["CCTV-5"], central_positions["CCTV-5+"])
+        self.assertLess(central_positions["CCTV-5+"], central_positions["CCTV-6"])
 
     def test_guangdong_sports_is_not_football(self):
         self.assertIn('group-title="🏅 体育频道"', check.classify(

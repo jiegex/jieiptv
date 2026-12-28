@@ -4,10 +4,13 @@ import { test } from "node:test";
 
 const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const worker = (await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))).default;
+const revision = "0123456789abcdef0123456789abcdef01234567";
+const revisionApi = "https://api.github.com/repos/jiegex/jieiptv/commits/main";
 const liveUrl = "https://velatv.jiegex.workers.dev/live.m3u";
-const primaryUrl = "https://raw.githubusercontent.com/jiegex/jieiptv/main/JIEGEX-IPTV.m3u";
-const mirrorUrl = "https://cdn.jsdelivr.net/gh/jiegex/jieiptv@main/JIEGEX-IPTV.m3u";
+const primaryUrl = `https://raw.githubusercontent.com/jiegex/jieiptv/${revision}/JIEGEX-IPTV.m3u`;
+const mirrorUrl = `https://cdn.jsdelivr.net/gh/jiegex/jieiptv@${revision}/JIEGEX-IPTV.m3u`;
 const validPlaylist = "#EXTM3U\n#EXTINF:-1,Test\nhttps://stream.example/live.m3u8\n";
+const env = { CF_VERSION_METADATA: { id: "test-worker-version" }, VELA_DISTRIBUTION_REVISION: "vela-2026-12-28-p2" };
 
 function installGlobals(t, { fetchImpl, cache }) {
   const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -30,7 +33,7 @@ function mapCache(entries = new Map()) {
   };
 }
 
-test("legacy stale cache receives CORS headers when upstreams fail", async (t) => {
+test("legacy stale cache receives CORS and deployment identity when upstreams fail", async (t) => {
   const cache = mapCache(new Map([[liveUrl, new Response(validPlaylist, {
     status: 200,
     headers: { "Content-Type": "audio/x-mpegurl" },
@@ -39,29 +42,33 @@ test("legacy stale cache receives CORS headers when upstreams fail", async (t) =
     cache,
     fetchImpl: async () => new Response("upstream unavailable", { status: 503 }),
   });
-  const response = await worker.fetch(new Request(liveUrl));
+  const response = await worker.fetch(new Request(liveUrl), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.equal(response.headers.get("x-vela-source"), "edge-stale-fallback");
   assert.equal(response.headers.get("x-vela-stale"), "1");
+  assert.equal(response.headers.get("x-vela-worker-version"), "test-worker-version");
+  assert.equal(response.headers.get("x-vela-distribution-revision"), "vela-2026-12-28-p2");
   assert.match(await response.text(), /^#EXTM3U/);
 });
 
-test("cache read failure does not block a healthy primary playlist", async (t) => {
+test("cache read failure does not block a healthy pinned GitHub Raw playlist", async (t) => {
   installGlobals(t, {
     cache: {
       async match() { throw new Error("cache read unavailable"); },
       async put() {},
     },
     fetchImpl: async (url) => {
+      if (url === revisionApi) return Response.json({ sha: revision });
       assert.equal(url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
-  const response = await worker.fetch(new Request(liveUrl));
+  const response = await worker.fetch(new Request(liveUrl), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.equal(response.headers.get("x-vela-source"), "github-primary");
+  assert.equal(response.headers.get("x-vela-source"), "github-raw");
+  assert.equal(response.headers.get("x-vela-upstream-revision"), revision);
 });
 
 test("cache write failure does not discard a healthy upstream playlist", async (t) => {
@@ -71,38 +78,61 @@ test("cache write failure does not discard a healthy upstream playlist", async (
       async put() { throw new Error("cache write unavailable"); },
     },
     fetchImpl: async (url) => {
+      if (url === revisionApi) return Response.json({ sha: revision });
       assert.equal(url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
-  const response = await worker.fetch(new Request(liveUrl));
+  const response = await worker.fetch(new Request(liveUrl), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.match(await response.text(), /^#EXTM3U/);
 });
 
-test("primary source failure falls through to the jsDelivr mirror", async (t) => {
+test("Raw failure falls through to jsDelivr pinned to the same immutable commit", async (t) => {
   installGlobals(t, {
     cache: mapCache(),
     fetchImpl: async (url) => {
+      if (url === revisionApi) return Response.json({ sha: revision });
       if (url === primaryUrl) return new Response("primary unavailable", { status: 503 });
       assert.equal(url, mirrorUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
-  const response = await worker.fetch(new Request(liveUrl));
+  const response = await worker.fetch(new Request(liveUrl), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
-  assert.equal(response.headers.get("x-vela-source"), "github-mirror");
+  assert.equal(response.headers.get("x-vela-source"), "jsdelivr");
+  assert.equal(response.headers.get("x-vela-upstream-revision"), revision);
+});
+
+test("successful playlist response exposes content fingerprint and shared distribution marker", async (t) => {
+  installGlobals(t, {
+    cache: mapCache(),
+    fetchImpl: async (url) => {
+      if (url === revisionApi) return Response.json({ sha: revision });
+      assert.equal(url, primaryUrl);
+      return new Response(validPlaylist, { status: 200 });
+    },
+  });
+  const response = await worker.fetch(new Request(liveUrl), env);
+  assert.equal(response.headers.get("x-vela-worker-version"), "test-worker-version");
+  assert.equal(response.headers.get("x-vela-distribution-revision"), "vela-2026-12-28-p2");
+  assert.equal(response.headers.get("x-vela-upstream-revision"), revision);
+  assert.match(response.headers.get("x-vela-content-sha256"), /^[a-f0-9]{64}$/);
+  assert.equal(response.headers.get("x-vela-proxy"), "cloudflare-worker");
 });
 
 test("invalid HTTP 200 payloads are rejected and do not overwrite stale cache", async (t) => {
   const cache = mapCache(new Map([[liveUrl, new Response(validPlaylist, { status: 200 })]]));
   installGlobals(t, {
     cache,
-    fetchImpl: async () => new Response("<html>not a playlist</html>", { status: 200 }),
+    fetchImpl: async (url) => {
+      if (url === revisionApi) return Response.json({ sha: revision });
+      return new Response("<html>not a playlist</html>", { status: 200 });
+    },
   });
-  const response = await worker.fetch(new Request(liveUrl));
+  const response = await worker.fetch(new Request(liveUrl), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-vela-source"), "edge-stale-fallback");
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
@@ -110,8 +140,9 @@ test("invalid HTTP 200 payloads are rejected and do not overwrite stale cache", 
 });
 
 test("unknown paths return a CORS-aware 404 without an asset binding", async () => {
-  const response = await worker.fetch(new Request("https://velatv.jiegex.workers.dev/unknown"));
+  const response = await worker.fetch(new Request("https://velatv.jiegex.workers.dev/unknown"), env);
   assert.equal(response.status, 404);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal(response.headers.get("x-vela-distribution-revision"), "vela-2026-12-28-p2");
   assert.equal(await response.text(), "Not Found");
 });
