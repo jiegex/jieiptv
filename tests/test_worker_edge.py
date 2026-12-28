@@ -37,9 +37,12 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn('headers.set("X-VELA-Stale", "1")', self.worker)
         self.assertIn('headers.set("X-VELA-Source", "edge-stale-fallback")', self.worker)
 
-    def test_missing_cache_returns_explicit_gateway_error(self):
-        self.assertIn("status: 502", self.worker)
-        self.assertIn("no cached valid version exists", self.worker)
+    def test_missing_cache_returns_embedded_baseline(self):
+        self.assertIn("LIVE_PLAYLIST_BASELINE", self.worker)
+        self.assertIn("SPORTS_PLAYLIST_BASELINE", self.worker)
+        self.assertIn('"X-VELA-Source": "embedded-baseline"', self.worker)
+        self.assertIn("status: 200", self.worker)
+        self.assertNotIn("status: 502", self.worker)
 
     def test_unknown_paths_return_cors_aware_404_without_static_assets(self):
         self.assertIn('responseWithVersion("Not Found", 404, env', self.worker)
@@ -52,7 +55,10 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn("cache write failure must not turn a valid upstream response into an error", self.worker)
 
     def test_upstream_requests_have_bounded_timeout(self):
-        self.assertIn("AbortSignal.timeout(this.timeoutMs)", self.worker)
+        self.assertIn("new AbortController()", self.worker)
+        self.assertIn("setTimeout(() => controller.abort(), this.timeoutMs)", self.worker)
+        self.assertIn("clearTimeout(timeoutId)", self.worker)
+        self.assertNotIn("AbortSignal.timeout(", self.worker)
         self.assertIn("timeoutMs = 8000", self.worker)
 
 if __name__ == "__main__":
