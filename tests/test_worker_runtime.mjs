@@ -144,3 +144,23 @@ test("unknown paths return a CORS-aware 404 without an asset binding", async () 
   assert.equal(response.headers.get("x-vela-distribution-revision"), "vela-2026-12-28-p2");
   assert.equal(await response.text(), "Not Found");
 });
+
+test("cold edge returns embedded baseline with TypeError diagnostics when both upstream fetches fail immediately", async (t) => {
+  installGlobals(t, {
+    cache: mapCache(),
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
+      assert.ok(input.signal instanceof AbortSignal);
+      throw new TypeError("simulated Worker fetch initialization failure");
+    },
+  });
+  const response = await worker.fetch(new Request(liveUrl), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-vela-source"), "embedded-baseline");
+  assert.equal(response.headers.get("x-upstream-raw-status"), "no-response");
+  assert.equal(response.headers.get("x-upstream-raw-error"), "TypeError");
+  assert.equal(response.headers.get("x-upstream-jsdelivr-status"), "no-response");
+  assert.equal(response.headers.get("x-upstream-jsdelivr-error"), "TypeError");
+  assert.match(await response.text(), /^#EXTM3U/);
+});
