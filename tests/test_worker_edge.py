@@ -15,6 +15,8 @@ class PlaylistWorkerContractTest(unittest.TestCase):
     def test_cors_and_read_only_methods_are_explicit(self):
         self.assertIn('"Access-Control-Allow-Origin": "*"', self.worker)
         self.assertIn('"Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"', self.worker)
+        self.assertIn("X-Upstream-Raw-Status", self.worker)
+        self.assertIn("X-Upstream-Jsdelivr-Error", self.worker)
         self.assertIn('request.method === "OPTIONS"', self.worker)
         self.assertIn('["GET", "HEAD"].includes(request.method)', self.worker)
 
