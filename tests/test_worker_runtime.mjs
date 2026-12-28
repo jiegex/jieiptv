@@ -109,9 +109,10 @@ test("Raw failure falls through to jsDelivr pinned to the same immutable commit"
 test("successful playlist response exposes content fingerprint and shared distribution marker", async (t) => {
   installGlobals(t, {
     cache: mapCache(),
-    fetchImpl: async (url) => {
-      if (url === revisionApi) return Response.json({ sha: revision });
-      assert.equal(url, primaryUrl);
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
+      assert.equal(input.url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
