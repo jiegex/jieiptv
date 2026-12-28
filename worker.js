@@ -104,7 +104,12 @@ export default {
     let cache = null;
     let cached = null;
     const cacheKey = new Request(new URL(url.pathname, url.origin).toString(), { method: "GET" });
-    try { cache = caches.default; cached = await cache.match(cacheKey); } catch {}
+    try {
+      cache = caches.default;
+      cached = await cache.match(cacheKey);
+    } catch {
+      // Edge cache is best-effort; an unavailable cache must not block upstream delivery.
+    }
     try {
       const resolved = await new SourceHttp({ fetchImpl: fetch, cache, timeoutMs: 8000 }).fetchPlaylist(file);
       const contentHash = await sha256Hex(resolved.body);
@@ -115,7 +120,11 @@ export default {
         "X-VELA-Proxy": "cloudflare-worker",
       });
       const fresh = new Response(resolved.body, { status: 200, headers });
-      try { await cache?.put(cacheKey, fresh.clone()); } catch {}
+      try {
+        await cache?.put(cacheKey, fresh.clone());
+      } catch {
+        // A cache write failure must not turn a valid upstream response into an error.
+      }
       return request.method === "HEAD" ? new Response(null, { status: 200, headers }) : fresh;
     } catch {
       // The pinned Raw and jsDelivr mirrors failed; the last known-good edge copy is the final proxy fallback.
