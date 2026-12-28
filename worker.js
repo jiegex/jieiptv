@@ -105,7 +105,8 @@ export default {
         // A cache write failure must not turn a valid upstream response into an error.
       }
       return request.method === "HEAD" ? new Response(null, { status: 200, headers }) : fresh;
-    } catch {
+    } catch (error) {
+      console.error("[velatv-playlist] pinned upstream fetch failed", error instanceof Error ? error.message : String(error));
       // The pinned Raw and jsDelivr mirrors failed; the last known-good edge copy is the final proxy fallback.
     }
     if (cached) {

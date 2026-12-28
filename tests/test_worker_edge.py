@@ -52,7 +52,7 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn("cache write failure must not turn a valid upstream response into an error", self.worker)
 
     def test_upstream_requests_have_bounded_timeout(self):
-        self.assertIn("AbortSignal.timeout(timeoutMs)", self.worker)
+        self.assertIn("AbortSignal.timeout(this.timeoutMs)", self.worker)
         self.assertIn("timeoutMs = 8000", self.worker)
 
 if __name__ == "__main__":
