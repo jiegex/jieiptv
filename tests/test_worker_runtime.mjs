@@ -4,8 +4,7 @@ import { test } from "node:test";
 
 const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const worker = (await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))).default;
-const revision = "0123456789abcdef0123456789abcdef01234567";
-const revisionApi = "https://api.github.com/repos/jiegex/jieiptv/commits/main";
+const revision = "351a8a169970daf4072ac2adf699737a01d49669";
 const liveUrl = "https://velatv.jiegex.workers.dev/live.m3u";
 const primaryUrl = `https://raw.githubusercontent.com/jiegex/jieiptv/${revision}/JIEGEX-IPTV.m3u`;
 const mirrorUrl = `https://cdn.jsdelivr.net/gh/jiegex/jieiptv@${revision}/JIEGEX-IPTV.m3u`;
@@ -59,7 +58,6 @@ test("cache read failure does not block a healthy pinned GitHub Raw playlist", a
       async put() {},
     },
     fetchImpl: async (url) => {
-      if (url === revisionApi) return Response.json({ sha: revision });
       assert.equal(url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
