@@ -19,8 +19,9 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn('["GET", "HEAD"].includes(request.method)', self.worker)
 
     def test_github_raw_is_primary_and_jsdelivr_is_mirror(self):
-        self.assertIn("https://raw.githubusercontent.com/jiegex/jieiptv/main/", self.worker)
-        self.assertIn("https://cdn.jsdelivr.net/gh/jiegex/jieiptv@main/", self.worker)
+        self.assertIn("https://raw.githubusercontent.com/jiegex/jieiptv/${revision}/", self.worker)
+        self.assertIn("https://cdn.jsdelivr.net/gh/jiegex/jieiptv@${revision}/", self.worker)
+        self.assertNotIn("jieiptv@main/", self.worker)
 
     def test_only_complete_m3u_is_cached_and_served(self):
         self.assertIn("function isValidM3u(body)", self.worker)
@@ -39,7 +40,7 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn("no cached valid version exists", self.worker)
 
     def test_unknown_paths_return_cors_aware_404_without_static_assets(self):
-        self.assertIn('return new Response("Not Found", { status: 404, headers: CORS })', self.worker)
+        self.assertIn('responseWithVersion("Not Found", 404, env', self.worker)
         self.assertNotIn("env.ASSETS.fetch(request)", self.worker)
 
     def test_cache_read_and_write_failures_are_best_effort(self):
@@ -49,7 +50,8 @@ class PlaylistWorkerContractTest(unittest.TestCase):
         self.assertIn("cache write failure must not turn a valid upstream response into an error", self.worker)
 
     def test_upstream_requests_have_bounded_timeout(self):
-        self.assertIn("AbortSignal.timeout(8000)", self.worker)
+        self.assertIn("AbortSignal.timeout(timeoutMs)", self.worker)
+        self.assertIn("timeoutMs = 8000", self.worker)
 
 if __name__ == "__main__":
     unittest.main()
