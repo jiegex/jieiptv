@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
-const worker = (await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))).default;
+const worker = (await import("../worker.js")).default;
 const revision = "351a8a169970daf4072ac2adf699737a01d49669";
 const liveUrl = "https://velatv.jiegex.workers.dev/live.m3u";
 const primaryUrl = `https://raw.githubusercontent.com/jiegex/jieiptv/${revision}/JIEGEX-IPTV.m3u`;
@@ -57,8 +55,10 @@ test("cache read failure does not block a healthy pinned GitHub Raw playlist", a
       async match() { throw new Error("cache read unavailable"); },
       async put() {},
     },
-    fetchImpl: async (url) => {
-      assert.equal(url, primaryUrl);
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
+      assert.equal(input.url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
@@ -75,9 +75,10 @@ test("cache write failure does not discard a healthy upstream playlist", async (
       async match() { return null; },
       async put() { throw new Error("cache write unavailable"); },
     },
-    fetchImpl: async (url) => {
-      if (url === revisionApi) return Response.json({ sha: revision });
-      assert.equal(url, primaryUrl);
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
+      assert.equal(input.url, primaryUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
@@ -90,10 +91,11 @@ test("cache write failure does not discard a healthy upstream playlist", async (
 test("Raw failure falls through to jsDelivr pinned to the same immutable commit", async (t) => {
   installGlobals(t, {
     cache: mapCache(),
-    fetchImpl: async (url) => {
-      if (url === revisionApi) return Response.json({ sha: revision });
-      if (url === primaryUrl) return new Response("primary unavailable", { status: 503 });
-      assert.equal(url, mirrorUrl);
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
+      if (input.url === primaryUrl) return new Response("primary unavailable", { status: 503 });
+      assert.equal(input.url, mirrorUrl);
       return new Response(validPlaylist, { status: 200 });
     },
   });
@@ -125,8 +127,9 @@ test("invalid HTTP 200 payloads are rejected and do not overwrite stale cache", 
   const cache = mapCache(new Map([[liveUrl, new Response(validPlaylist, { status: 200 })]]));
   installGlobals(t, {
     cache,
-    fetchImpl: async (url) => {
-      if (url === revisionApi) return Response.json({ sha: revision });
+    fetchImpl: async (input) => {
+      assert.ok(input instanceof Request);
+      assert.equal(input.headers.has("user-agent"), false);
       return new Response("<html>not a playlist</html>", { status: 200 });
     },
   });
