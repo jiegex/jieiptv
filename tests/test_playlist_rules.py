@@ -120,6 +120,44 @@ class PlaylistRulesTest(unittest.TestCase):
             '#EXTINF:-1 group-title="港台",日本NHK'
         ))
 
+    def test_cctv_names_with_source_suffixes_are_canonicalized(self):
+        self.assertEqual(check.clean_name("CCTV-1_综合"), "CCTV-1")
+        self.assertEqual(check.clean_name("CCTV-5+_体育赛事"), "CCTV-5+")
+
+    def test_simple_txt_source_parsing_keeps_cctv5_plus_distinct(self):
+        body = """央视,#genre#
+CCTV-1_综合,https://one.example/cctv1.m3u8
+CCTV-5_体育,https://two.example/cctv5.m3u8
+CCTV-5+_体育赛事,https://three.example/cctv5plus.m3u8
+"""
+        seen, candidates = set(), []
+        check.parse_text_source(body, seen, candidates)
+        self.assertEqual(len(candidates), 3)
+        self.assertIn('group-title="📺 央视频道",CCTV-1', candidates[0][0])
+        self.assertIn('group-title="🏅 体育频道",CCTV-5', candidates[1][0])
+        self.assertIn('group-title="🏅 体育频道",CCTV-5+', candidates[2][0])
+
+    def test_backup_selection_uses_distinct_hosts(self):
+        entries = [
+            (0.1, "a", "https://edge-a.example/cctv5.m3u8"),
+            (0.2, "b", "https://edge-a.example:8443/cctv5-alt.m3u8"),
+            (0.3, "c", "https://edge-b.example/cctv5.m3u8"),
+            (0.4, "d", "https://edge-c.example/cctv5.m3u8"),
+            (0.5, "e", "https://edge-d.example/cctv5.m3u8"),
+        ]
+        selected = check.select_diverse_routes(entries, 4)
+        self.assertEqual([item[2] for item in selected], [
+            "https://edge-a.example/cctv5.m3u8",
+            "https://edge-b.example/cctv5.m3u8",
+            "https://edge-c.example/cctv5.m3u8",
+            "https://edge-d.example/cctv5.m3u8",
+        ])
+
+    def test_cctv_numbered_channels_classify_without_upstream_group(self):
+        self.assertIn('group-title="📺 央视频道"', check.classify(
+            '#EXTINF:-1,CCTV-17'
+        ))
+
     def test_hls_master_selects_lowest_bandwidth_variant(self):
         body = """#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=2500000

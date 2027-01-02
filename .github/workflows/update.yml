@@ -1,6 +1,13 @@
 name: Auto Update JIEGEX-IPTV
 
 on:
+  push:
+    branches:
+      - main
+      - 'optimize/**'
+    paths:
+      - 'check.py'
+      - '.github/workflows/update.yml'
   schedule:
     # 北京时间每天 08:30、14:30、20:30
     - cron: '30 0,6,12 * * *'
